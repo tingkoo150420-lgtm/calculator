@@ -1,0 +1,55 @@
+const CACHE_NAME = "calc-pro-v1";
+const ASSETS = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./sw.js",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-192-maskable.png",
+  "./icon-512-maskable.png"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => (k !== CACHE_NAME ? caches.delete(k) : null)));
+      await self.clients.claim();
+    })()
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+
+      // ignoreSearch: URL 파라미터(?expr=...) 있어도 캐시 히트
+      const cached = await cache.match(req, { ignoreSearch: true });
+      if (cached) return cached;
+
+      try {
+        const fresh = await fetch(req);
+        const url = new URL(req.url);
+        if (url.origin === self.location.origin) {
+          cache.put(req, fresh.clone());
+        }
+        return fresh;
+      } catch (e) {
+        const fallback = await cache.match("./index.html");
+        return fallback || new Response("Offline", { status: 503, statusText: "Offline" });
+      }
+    })()
+  );
+});
